@@ -1,12 +1,18 @@
-Broadtray embeds neural network weights derived from the following Apache-2.0 licensed open-source projects:
+Broadtray embeds neural network weights derived from the following Apache-2.0 licensed open-source projects (see LICENSE-APACHE for the full license text):
 
 1. DPDFNet (dpdfnet2_48khz_hr)
    Copyright (c) Ceva-IP
    Source: https://github.com/Ceva-IP/DPDFNet
-   License: Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+   License: Apache License, Version 2.0 (see LICENSE-APACHE)
+   Modifications: Exported from the upstream ONNX checkpoint and repacked into
+   `assets/dpdfnet2_weights.bin` with FP16 matrix weights and FP32 biases/norms
+   for pure-Rust inference.
 
 2. CAM++ Speaker Verification (voxceleb_campp)
    Copyright (c) 2023 Alibaba DAMO Academy (3D-Speaker) / WeSpeaker Contributors
    Paper: Hui Wang et al., "CAM++: A Fast and Efficient Network for Speaker Verification Using Context-Aware Masking", arXiv:2303.00332
    Source: https://github.com/alibaba-damo-academy/3D-Speaker and https://github.com/wenet-e2e/wespeaker
-   License: Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+   License: Apache License, Version 2.0 (see LICENSE-APACHE)
+   Modifications: Exported from the upstream ONNX checkpoint with fused BatchNorm
+   parameters and repacked into `assets/campp_weights.bin` using symmetric
+   per-channel INT8 quantization for pure-Rust inference.

@@ -58,4 +58,4 @@ cargo bench
 
 ## Licenses & Attribution
 
-Broadtray is licensed under the MIT License ([LICENSE](LICENSE)). Embedded model weights and architectures are Apache-2.0 — see [NOTICE](NOTICE) for full attribution.
+Broadtray is licensed under the MIT License ([LICENSE](LICENSE)). Embedded model weights and architectures are Apache-2.0 — see [NOTICE](NOTICE) and [LICENSE-APACHE](LICENSE-APACHE) for full attribution and license text.
