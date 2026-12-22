@@ -56,15 +56,15 @@ fn main() {
     let mut clean = [0.0f32; FRAME];
 
     // Warmup 50 frames (0.5 s)
-    for chunk in signal_48k[..50 * FRAME].chunks_exact(FRAME) {
-        denoiser.run(chunk.try_into().unwrap(), &mut clean).unwrap();
+    for chunk in signal_48k[..50 * FRAME].as_chunks::<FRAME>().0 {
+        denoiser.run(chunk, &mut clean).unwrap();
     }
 
     let mut frame_ms = Vec::with_capacity(500);
     let t_total = Instant::now();
-    for chunk in signal_48k[50 * FRAME..550 * FRAME].chunks_exact(FRAME) {
+    for chunk in signal_48k[50 * FRAME..550 * FRAME].as_chunks::<FRAME>().0 {
         let t0 = Instant::now();
-        denoiser.run(black_box(chunk.try_into().unwrap()), black_box(&mut clean)).unwrap();
+        denoiser.run(black_box(chunk), black_box(&mut clean)).unwrap();
         frame_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
     }
     let total_s = t_total.elapsed().as_secs_f64();
@@ -88,8 +88,8 @@ fn main() {
     let mut pcm16 = [0.0f32; FRAME_16K];
     let t_dec = Instant::now();
     for _ in 0..10 {
-        for chunk in signal_48k[..500 * FRAME].chunks_exact(FRAME) {
-            decimator.process(black_box(chunk.try_into().unwrap()), black_box(&mut pcm16));
+        for chunk in signal_48k[..500 * FRAME].as_chunks::<FRAME>().0 {
+            decimator.process(black_box(chunk), black_box(&mut pcm16));
         }
     }
     let dec_us = t_dec.elapsed().as_secs_f64() * 1e6 / 5_000.0;

@@ -1,6 +1,6 @@
 [package]
 name = "broadtray"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.91"
 description = "Zero-GPU real-time neural noise removal and optional voice filtering for your microphone, in a Windows tray icon and nothing else."

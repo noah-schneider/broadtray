@@ -38,7 +38,13 @@ const VAD_RMS_THRESHOLD: f32 = 0.008;
 const MUTE_GAIN: f32 = 0.015;
 
 /// How long to hold the gate open during natural pauses after confirming the enrolled speaker.
-const SPEAKER_HOLD: Duration = Duration::from_millis(2_000);
+const SPEAKER_HOLD: Duration = Duration::from_millis(3_000);
+
+/// Minimum voiced utterance length required before a low score may close the gate (550 ms).
+const MIN_CLOSE_WIN: usize = SR_16K * 55 / 100;
+
+/// Consecutive low-score checks required to break an active speaker lock.
+const STRIKES_TO_MUTE: u32 = 2;
 
 // Packed CAM++ weights: 16-byte header + 7,089,440 i8 + 96,000 f32.
 const WEIGHTS_LEN: usize = 7_473_456;
@@ -666,7 +672,7 @@ impl VoiceProfile {
         }
 
         // Self-calibrate thresholds on 1.0 s windows from the enrolled speech
-        let mut profile = Self { enabled: true, hi_thr: 0.30, lo_thr: 0.16, centroid, prototypes };
+        let mut profile = Self { enabled: true, hi_thr: 0.28, lo_thr: 0.14, centroid, prototypes };
         let mut self_scores = Vec::new();
         let win1 = SR_16K;
         let mut pos = 0;
@@ -679,8 +685,8 @@ impl VoiceProfile {
         if self_scores.len() >= 4 {
             self_scores.sort_by(f32::total_cmp);
             let p10 = self_scores[self_scores.len() / 10];
-            profile.hi_thr = (p10 - 0.16).clamp(0.28, 0.38);
-            profile.lo_thr = (profile.hi_thr - 0.14).clamp(0.14, 0.24);
+            profile.hi_thr = (p10 - 0.22).clamp(0.24, 0.30);
+            profile.lo_thr = (profile.hi_thr - 0.14).clamp(0.10, 0.16);
         }
         Ok(profile)
     }
@@ -705,8 +711,11 @@ impl VoiceProfile {
         if data.len() != expected || n_protos > 8 {
             return None;
         }
-        let hi_thr = f32::from_le_bytes(data[8..12].try_into().ok()?);
-        let lo_thr = f32::from_le_bytes(data[12..16].try_into().ok()?);
+        let raw_hi = f32::from_le_bytes(data[8..12].try_into().ok()?);
+        let raw_lo = f32::from_le_bytes(data[12..16].try_into().ok()?);
+        // Clamp loaded thresholds to keep casual speech / laughs open even on older profiles.
+        let hi_thr = raw_hi.clamp(0.24, 0.30);
+        let lo_thr = raw_lo.clamp(0.10, (hi_thr - 0.12).max(0.10));
         let mut off = 16;
         let read_vec = |o: &mut usize| -> [f32; EMBED_DIM] {
             let mut v = [0.0f32; EMBED_DIM];
@@ -966,6 +975,56 @@ fn active_utterance_window(snap: &[f32]) -> Option<&[f32]> {
     (win.len() >= MIN_WIN).then_some(win)
 }
 
+/// Hysteretic speaker-gate state machine shared by live verification and offline tests.
+///
+/// Opens quickly on any `>= 350 ms` match (`score >= hi_thr`), holds open cleanly across natural
+/// pauses and casual speech/laughs without intermediate "distant room" attenuation, and requires
+/// `>= 550 ms` of speech plus [`STRIKES_TO_MUTE`] consecutive low scores (`<= lo_thr`) to break
+/// an active speaker lock.
+struct GateState {
+    gain: f32,
+    low_strikes: u32,
+}
+
+impl GateState {
+    fn new() -> Self {
+        Self { gain: 1.0, low_strikes: 0 }
+    }
+
+    fn update(
+        &mut self,
+        score: f32,
+        win_len: usize,
+        hi_thr: f32,
+        lo_thr: f32,
+        locked: bool,
+    ) -> (f32, bool, bool) {
+        if score >= hi_thr {
+            self.low_strikes = 0;
+            self.gain = 1.0;
+            (self.gain, true, false)
+        } else if win_len >= MIN_CLOSE_WIN && score <= lo_thr {
+            self.low_strikes += 1;
+            if !locked || self.low_strikes >= STRIKES_TO_MUTE {
+                self.gain = MUTE_GAIN;
+                (self.gain, false, true)
+            } else {
+                // Single anomalous window while locked on: stay at unity gain.
+                self.gain = 1.0;
+                (self.gain, false, false)
+            }
+        } else {
+            if score > lo_thr {
+                self.low_strikes = 0;
+            }
+            if locked {
+                self.gain = 1.0;
+            }
+            (self.gain, false, false)
+        }
+    }
+}
+
 fn verifier_loop(
     profile: VoiceProfile,
     target_gain: Arc<AtomicU32>,
@@ -975,6 +1034,7 @@ fn verifier_loop(
     let mut campp = Campp::load();
     let mut snap = Vec::with_capacity(SR_16K * 3 / 2);
     let mut last_target: Option<Instant> = None;
+    let mut state = GateState::new();
 
     while !stop.load(Acquire) {
         {
@@ -994,19 +1054,14 @@ fn verifier_loop(
         if let Some(emb) = campp.embed(window) {
             let score = profile.score(&emb);
             let now = Instant::now();
-            let gain = if score >= profile.hi_thr {
+            let locked = last_target.is_some_and(|t| now.duration_since(t) < SPEAKER_HOLD);
+            let (gain, refresh, break_lock) =
+                state.update(score, window.len(), profile.hi_thr, profile.lo_thr, locked);
+            if refresh {
                 last_target = Some(now);
-                1.0
-            } else if score <= profile.lo_thr {
-                // Active non-target speaker immediately overrides any pause hold timer!
+            } else if break_lock {
                 last_target = None;
-                MUTE_GAIN
-            } else if last_target.is_some_and(|t| now.duration_since(t) < SPEAKER_HOLD) {
-                1.0
-            } else {
-                let frac = (score - profile.lo_thr) / (profile.hi_thr - profile.lo_thr).max(1e-3);
-                MUTE_GAIN + (1.0 - MUTE_GAIN) * frac.clamp(0.0, 1.0)
-            };
+            }
             target_gain.store(gain.to_bits(), Relaxed);
         }
     }
@@ -1384,6 +1439,35 @@ mod tests {
     }
 
     #[test]
+    fn gate_hysteresis_prevents_one_strike_dips() {
+        let mut g = GateState::new();
+        let (hi, lo) = (0.28, 0.14);
+        // Short window (< 550 ms) with low score must never close an active lock
+        let (gain, _, brk) = g.update(0.05, SR_16K * 40 / 100, hi, lo, true);
+        assert_eq!(gain, 1.0);
+        assert!(!brk);
+        // Single long-window dip while locked must stay at 1.0 (1st strike)
+        let (gain, _, brk) = g.update(0.05, MIN_CLOSE_WIN, hi, lo, true);
+        assert_eq!(gain, 1.0);
+        assert!(!brk);
+        // Ambiguous middle-band reading resets strikes and stays at 1.0 while locked
+        let (gain, _, brk) = g.update(0.20, MIN_CLOSE_WIN, hi, lo, true);
+        assert_eq!(gain, 1.0);
+        assert!(!brk);
+        // Two consecutive low-score readings on >= 550 ms windows break the lock & mute
+        let (gain, _, brk) = g.update(0.02, MIN_CLOSE_WIN, hi, lo, true);
+        assert_eq!(gain, 1.0);
+        assert!(!brk);
+        let (gain, _, brk) = g.update(0.01, MIN_CLOSE_WIN, hi, lo, true);
+        assert_eq!(gain, MUTE_GAIN);
+        assert!(brk);
+        // Target speaker match reopens immediately even on a 350 ms window
+        let (gain, refresh, _) = g.update(0.35, SR_16K * 35 / 100, hi, lo, false);
+        assert_eq!(gain, 1.0);
+        assert!(refresh);
+    }
+
+    #[test]
     #[ignore = "Offline 9-clip torture harness; run with BROADTRAY_TORTURE_DIR set"]
     fn run_offline_torture_suite() {
         use crate::denoiser::Denoiser;
@@ -1409,12 +1493,12 @@ mod tests {
                     bits = u16::from_le_bytes(data[14..16].try_into().unwrap());
                 } else if id == b"data" {
                     return if fmt_tag == 3 && bits == 32 {
-                        data.chunks_exact(4)
-                            .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
-                            .collect()
+                        data.as_chunks::<4>().0.iter().map(|&c| f32::from_le_bytes(c)).collect()
                     } else {
-                        data.chunks_exact(2)
-                            .map(|c| i16::from_le_bytes(c.try_into().unwrap()) as f32 / 32768.0)
+                        data.as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|&c| i16::from_le_bytes(c) as f32 / 32768.0)
                             .collect()
                     };
                 }
@@ -1451,8 +1535,8 @@ mod tests {
         let mut enroll_16k = Vec::new();
         let mut clean = [0.0f32; FRAME];
         let mut pcm16 = [0.0f32; FRAME_16K];
-        for chunk in enroll_raw.chunks_exact(FRAME) {
-            dn_e.run(chunk.try_into().unwrap(), &mut clean).unwrap();
+        for chunk in enroll_raw.as_chunks::<FRAME>().0 {
+            dn_e.run(chunk, &mut clean).unwrap();
             dec_e.process(&clean, &mut pcm16);
             if is_voiced(&pcm16) {
                 enroll_16k.extend_from_slice(&pcm16);
@@ -1485,8 +1569,8 @@ mod tests {
             let mut clean = [0.0f32; FRAME];
 
             let t0 = Instant::now();
-            for chunk in wav.chunks_exact(FRAME) {
-                dn.run(chunk.try_into().unwrap(), &mut clean).unwrap();
+            for chunk in wav.as_chunks::<FRAME>().0 {
+                dn.run(chunk, &mut clean).unwrap();
                 out_dp.extend_from_slice(&clean);
             }
             let dp_s = t0.elapsed().as_secs_f64();
@@ -1500,6 +1584,7 @@ mod tests {
             let mut ring = SharedRing::new(SR_16K * 3 / 2);
             let mut snap = Vec::new();
             let mut out_vp = out_dp.clone();
+            let mut state = GateState::new();
             let mut target_gain = 1.0f32;
             let mut gain = 1.0f32;
             let mut last_target_frame: Option<usize> = None;
@@ -1507,9 +1592,9 @@ mod tests {
             let alpha_close = 1.0 - (-1.0f32 / (0.045 * 48_000.0)).exp();
 
             let t1 = Instant::now();
-            for (fi, chunk) in out_vp.chunks_exact_mut(FRAME).enumerate() {
+            for (fi, chunk) in out_vp.as_chunks_mut::<FRAME>().0.iter_mut().enumerate() {
                 let mut pcm16 = [0.0f32; FRAME_16K];
-                dec.process(chunk.as_ref().try_into().unwrap(), &mut pcm16);
+                dec.process(chunk, &mut pcm16);
                 ring.push(&pcm16);
                 if (fi + 1) % 10 == 0 {
                     ring.snapshot_latest(&mut snap);
@@ -1517,19 +1602,15 @@ mod tests {
                         && let Some(emb) = campp.embed(win)
                     {
                         let sc = profile.score(&emb);
-                        target_gain = if sc >= profile.hi_thr {
+                        let locked = last_target_frame.is_some_and(|lf| fi - lf < 300);
+                        let (g, refresh, break_lock) =
+                            state.update(sc, win.len(), profile.hi_thr, profile.lo_thr, locked);
+                        target_gain = g;
+                        if refresh {
                             last_target_frame = Some(fi);
-                            1.0
-                        } else if sc <= profile.lo_thr {
+                        } else if break_lock {
                             last_target_frame = None;
-                            MUTE_GAIN
-                        } else if last_target_frame.is_some_and(|lf| fi - lf < 200) {
-                            1.0
-                        } else {
-                            let frac =
-                                (sc - profile.lo_thr) / (profile.hi_thr - profile.lo_thr).max(1e-3);
-                            MUTE_GAIN + (1.0 - MUTE_GAIN) * frac.clamp(0.0, 1.0)
-                        };
+                        }
                     }
                 }
                 for s in chunk.iter_mut() {
