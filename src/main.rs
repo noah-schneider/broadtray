@@ -1,8 +1,9 @@
-//! NVIDIA noise removal for your microphone, in a tray icon and nothing else.
+//! Real-time neural noise removal for your microphone, in a tray icon and nothing else.
 #![windows_subsystem = "windows"]
 
 mod audio;
 mod denoiser;
+mod voiceprint;
 
 use std::{
     env, fs, io, mem,
@@ -24,6 +25,8 @@ use windows::{
     core::{HSTRING, PCWSTR, w},
 };
 
+use crate::voiceprint::ENROLL_VOICED_SECS;
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// The microphone in use, or what is wrong.
@@ -32,6 +35,7 @@ type Status = std::result::Result<String, String>;
 /// Window messages of our own.
 const TRAY_CLICKED: u32 = WM_APP;
 const STATUS_CHANGED: u32 = WM_APP + 1;
+const BALLOON_NOTIFY: u32 = WM_APP + 2;
 
 /// Enter was pressed on our icon. Missing from the `windows` crate.
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
@@ -39,9 +43,14 @@ const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 /// Menu entries. Ids from `FIRST_MICROPHONE` on are microphones, and 0 means nothing was picked.
 const QUIT: usize = 1;
 const SYSTEM_DEFAULT: usize = 2;
-const FIRST_MICROPHONE: usize = 3;
+const VOICE_TOGGLE: usize = 3;
+const VOICE_ENROLL: usize = 4;
+const VOICE_CLEAR: usize = 5;
+const VOICE_CANCEL: usize = 6;
+const FIRST_MICROPHONE: usize = 10;
 
 static STATUS: Mutex<Status> = Mutex::new(Ok(String::new()));
+static BALLOON: Mutex<Option<(String, String)>> = Mutex::new(None);
 
 /// Sent by Explorer when it has restarted and forgotten our icon.
 static TASKBAR_CREATED: LazyLock<u32> =
@@ -81,15 +90,24 @@ fn main() -> Result<()> {
         )?;
 
         audio::choose(settings().and_then(fs::read_to_string).ok());
+        audio::init_voiceprint();
+
         // Window handles are not `Send`, although any thread may post to them.
         let window_address = window.0 as usize;
         thread::spawn(move || {
-            audio::run(|status| {
-                let window = HWND(window_address as _);
-                if mem::replace(&mut *STATUS.lock().unwrap(), status.clone()) != status {
-                    let _ = PostMessageW(Some(window), STATUS_CHANGED, WPARAM(0), LPARAM(0));
-                }
-            })
+            audio::run(
+                |status| {
+                    let window = HWND(window_address as _);
+                    if mem::replace(&mut *STATUS.lock().unwrap(), status.clone()) != status {
+                        let _ = PostMessageW(Some(window), STATUS_CHANGED, WPARAM(0), LPARAM(0));
+                    }
+                },
+                |title, body| {
+                    let window = HWND(window_address as _);
+                    *BALLOON.lock().unwrap() = Some((title.to_owned(), body.to_owned()));
+                    let _ = PostMessageW(Some(window), BALLOON_NOTIFY, WPARAM(0), LPARAM(0));
+                },
+            )
         });
 
         let mut message = MSG::default();
@@ -111,6 +129,7 @@ extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM)
             }
         }
         STATUS_CHANGED => show_status(window),
+        BALLOON_NOTIFY => show_balloon(window),
         _ if message == *TASKBAR_CREATED => show_status(window),
         // SAFETY: passes the message on unchanged.
         _ => return unsafe { DefWindowProcW(window, message, w, l) },
@@ -124,6 +143,13 @@ fn tray_icon(window: HWND) -> NOTIFYICONDATAW {
         hWnd: window,
         Anonymous: NOTIFYICONDATAW_0 { uVersion: NOTIFYICON_VERSION_4 },
         ..Default::default()
+    }
+}
+
+fn copy_utf16(dst: &mut [u16], text: &str) {
+    let limit = dst.len().saturating_sub(1);
+    for (to, from) in dst.iter_mut().take(limit).zip(text.encode_utf16()) {
+        *to = from;
     }
 }
 
@@ -146,11 +172,7 @@ fn show_status(window: HWND) {
         }
         .unwrap_or_default();
 
-        // Up to 127 units, so that the last one stays zero and ends the string.
-        let tip = format!("Broadtray: {text}");
-        for (to, from) in icon.szTip.iter_mut().take(127).zip(tip.encode_utf16()) {
-            *to = from;
-        }
+        copy_utf16(&mut icon.szTip, &format!("Broadtray: {text}"));
         if !Shell_NotifyIconW(NIM_MODIFY, &icon).as_bool() {
             let _ = Shell_NotifyIconW(NIM_ADD, &icon);
             let _ = Shell_NotifyIconW(NIM_SETVERSION, &icon);
@@ -158,9 +180,25 @@ fn show_status(window: HWND) {
     }
 }
 
+fn show_balloon(window: HWND) {
+    let Some((title, body)) = BALLOON.lock().unwrap().take() else {
+        return;
+    };
+    let mut icon = tray_icon(window);
+    icon.uFlags = NIF_INFO;
+    icon.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
+    copy_utf16(&mut icon.szInfoTitle, &title);
+    copy_utf16(&mut icon.szInfo, &body);
+    // SAFETY: plain call on the UI thread that owns the tray icon.
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &icon);
+    }
+}
+
 fn show_menu(window: HWND, x: i32, y: i32) -> Result<()> {
     let microphones = audio::microphones().unwrap_or_default();
     let choice = audio::choice();
+    let (has_profile, enabled, enrolling) = audio::voiceprint_state();
     let check = |checked| if checked { MF_CHECKED } else { MF_UNCHECKED };
 
     // SAFETY: plain calls, and the menu is destroyed once.
@@ -172,6 +210,20 @@ fn show_menu(window: HWND, x: i32, y: i32) -> Result<()> {
             let chosen = choice.as_ref() == Some(&microphone.id);
             let name = HSTRING::from(microphone.name.replace('&', "&&"));
             AppendMenuW(menu, check(chosen), FIRST_MICROPHONE + i, &name)?;
+        }
+        AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
+        if let Some(secs) = enrolling {
+            let label =
+                HSTRING::from(format!("Cancel voice enrollment ({secs}/{ENROLL_VOICED_SECS}s)"));
+            AppendMenuW(menu, MF_STRING, VOICE_CANCEL, &label)?;
+        } else if has_profile {
+            AppendMenuW(menu, check(enabled), VOICE_TOGGLE, w!("Voice filter (only my voice)"))?;
+            let reenroll = HSTRING::from(format!("Re-enroll voice ({ENROLL_VOICED_SECS}s)"));
+            AppendMenuW(menu, MF_STRING, VOICE_ENROLL, &reenroll)?;
+            AppendMenuW(menu, MF_STRING, VOICE_CLEAR, w!("Clear voiceprint"))?;
+        } else {
+            let enroll = HSTRING::from(format!("Enroll voice filter ({ENROLL_VOICED_SECS}s)"));
+            AppendMenuW(menu, MF_STRING, VOICE_ENROLL, &enroll)?;
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
         AppendMenuW(menu, MF_STRING, QUIT, w!("Quit"))?;
@@ -189,13 +241,18 @@ fn show_menu(window: HWND, x: i32, y: i32) -> Result<()> {
         QUIT => unsafe { PostQuitMessage(0) },
         SYSTEM_DEFAULT => {
             audio::choose(None);
-            fs::remove_file(settings()?)?;
+            let _ = fs::remove_file(settings()?);
         }
-        _ => {
+        VOICE_TOGGLE => audio::set_voiceprint_enabled(!enabled),
+        VOICE_ENROLL => audio::start_enrollment(),
+        VOICE_CLEAR => audio::clear_voiceprint(),
+        VOICE_CANCEL => audio::cancel_enrollment(),
+        _ if picked >= FIRST_MICROPHONE => {
             let id = &microphones[picked - FIRST_MICROPHONE].id;
             audio::choose(Some(id.clone()));
             fs::write(settings()?, id)?;
         }
+        _ => {}
     }
     Ok(())
 }

@@ -2,16 +2,16 @@
 name = "broadtray"
 version = "0.1.0"
 edition = "2024"
-description = "NVIDIA noise removal for your microphone, in a tray icon and nothing else."
+description = "Real-time neural noise removal for your microphone, in a tray icon and nothing else."
 license = "MIT"
 
 [dependencies]
+realfft = "3.5"
 windows-core = "0.101"
 
 [dependencies.windows]
 version = "0.101"
 features = [
-    "Wdk_Graphics_Direct3D",
     "Win32_Devices_FunctionDiscovery",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",

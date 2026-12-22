@@ -1,35 +1,38 @@
-//! The audio path: microphone → denoiser → virtual cable.
+//! The audio path: microphone → denoiser → optional voiceprint gate → virtual cable.
 //!
-//! One thread owns every audio object. Windows' callbacks only raise a flag, so devices can
-//! come and go at any moment without two threads ever touching the same one.
+//! One thread owns every audio object. Windows' callbacks only raise a flag and signal the wake
+//! event, so devices can come and go at any moment without two threads ever touching the same one
+//! and idle costs zero polling wakeups.
 
 use std::{
     convert::Infallible,
+    ffi::c_void,
     ptr, slice,
     sync::{
         Mutex,
-        atomic::{AtomicBool, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicUsize, Ordering::*},
     },
     thread,
     time::Duration,
 };
 
 use windows::{
-    Wdk::Graphics::Direct3D::{
-        D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME, D3DKMTSetProcessSchedulingPriorityClass,
-    },
     Win32::{
         Devices::FunctionDiscovery::{PKEY_Device_FriendlyName, PKEY_DeviceInterface_FriendlyName},
-        Foundation::{PROPERTYKEY, WAIT_OBJECT_0},
+        Foundation::{HANDLE, PROPERTYKEY, WAIT_OBJECT_0},
         Media::Audio::*,
         System::{Com::*, Threading::*},
     },
-    core::{HSTRING, Interface, Owned, PCWSTR, implement, w},
+    core::{BOOL, GUID, HSTRING, Interface, Owned, PCWSTR, Ref, implement, w},
 };
 
 use crate::{
     Result, Status,
-    denoiser::{self, Denoiser, FRAME, SAMPLE_RATE},
+    denoiser::{Denoiser, FRAME, SAMPLE_RATE},
+    voiceprint::{
+        Campp, Decimator3x, ENROLL_VOICED_SAMPLES, ENROLL_VOICED_SECS, FRAME_16K, SR_16K,
+        VoiceGate, VoiceProfile, is_voiced,
+    },
 };
 
 /// The virtual cable we play into. Apps record from its other end.
@@ -38,14 +41,40 @@ const CABLE: &str = "VB-Audio Virtual Cable";
 /// Room in each device's buffer, in samples (100 ms). A longer hiccup drops sound.
 const BUFFER: usize = 10 * FRAME;
 
-/// Sound to keep queued for the cable, in samples (30 ms). An idling GPU needs up to 20 ms.
-const QUEUE: usize = 3 * FRAME;
+/// Sound to keep queued for the cable, in samples (20 ms).
+const QUEUE: usize = 2 * FRAME;
 
 /// The endpoint id of the chosen microphone, or `None` to follow the Windows default.
 static CHOICE: Mutex<Option<String>> = Mutex::new(None);
 
+/// Active enrolled voiceprint (if any).
+static VOICE_PROFILE: Mutex<Option<VoiceProfile>> = Mutex::new(None);
+
 /// Raised when the devices or the choice may have changed.
 static CHANGED: AtomicBool = AtomicBool::new(false);
+
+/// Raised when a session on the virtual cable is created, disconnected, or changes state.
+static SESSIONS_CHANGED: AtomicBool = AtomicBool::new(false);
+
+/// Raised when the voiceprint profile or enabled state changed.
+static VOICE_CHANGED: AtomicBool = AtomicBool::new(false);
+
+/// Raised while 20-second voiceprint enrollment is requested / active.
+static ENROLLING: AtomicBool = AtomicBool::new(false);
+
+/// Current enrollment progress in whole voiced seconds (`0..=ENROLL_VOICED_SECS`).
+static ENROLL_SECS: AtomicUsize = AtomicUsize::new(0);
+
+/// Auto-reset Win32 event that wakes the idle loop without polling.
+static WAKE: AtomicUsize = AtomicUsize::new(0);
+
+fn wake() {
+    let raw = WAKE.load(Acquire);
+    if raw != 0 {
+        // SAFETY: `WAKE` holds an event created in `run` that lives for the entire process.
+        let _ = unsafe { SetEvent(HANDLE(raw as *mut c_void)) };
+    }
+}
 
 pub fn choice() -> Option<String> {
     CHOICE.lock().unwrap().clone()
@@ -53,7 +82,55 @@ pub fn choice() -> Option<String> {
 
 pub fn choose(microphone: Option<String>) {
     *CHOICE.lock().unwrap() = microphone;
-    CHANGED.store(true, Relaxed);
+    CHANGED.store(true, Release);
+    wake();
+}
+
+/// Loads any saved voiceprint from disk at startup.
+pub fn init_voiceprint() {
+    *VOICE_PROFILE.lock().unwrap() = VoiceProfile::load();
+}
+
+/// `(has_profile, is_enabled, enrolling_secs)` snapshot for the tray menu.
+pub fn voiceprint_state() -> (bool, bool, Option<usize>) {
+    let enrolling = ENROLLING.load(Acquire).then(|| ENROLL_SECS.load(Acquire));
+    let guard = VOICE_PROFILE.lock().unwrap();
+    match &*guard {
+        Some(p) => (true, p.enabled, enrolling),
+        None => (false, false, enrolling),
+    }
+}
+
+pub fn set_voiceprint_enabled(enabled: bool) {
+    let mut guard = VOICE_PROFILE.lock().unwrap();
+    if let Some(profile) = guard.as_mut() {
+        profile.enabled = enabled;
+        let _ = profile.save();
+        VOICE_CHANGED.store(true, Release);
+        wake();
+    }
+}
+
+pub fn clear_voiceprint() {
+    *VOICE_PROFILE.lock().unwrap() = None;
+    let _ = VoiceProfile::delete();
+    VOICE_CHANGED.store(true, Release);
+    wake();
+}
+
+pub fn start_enrollment() {
+    ENROLL_SECS.store(0, Release);
+    ENROLLING.store(true, Release);
+    wake();
+}
+
+pub fn cancel_enrollment() {
+    ENROLLING.store(false, Release);
+    wake();
+}
+
+fn active_profile() -> Option<VoiceProfile> {
+    VOICE_PROFILE.lock().unwrap().clone().filter(|p| p.enabled)
 }
 
 /// The microphones to choose from.
@@ -64,56 +141,169 @@ pub fn microphones() -> Result<Vec<Endpoint>> {
 }
 
 /// Keeps the cable supplied forever, reporting the microphone in use or what is wrong.
-pub fn run(report: impl Fn(Status)) -> ! {
-    // SAFETY: plain calls. Being first in line for the CPU and the GPU prevents gaps when other
-    // programs are busy. It costs them next to nothing, and we get by if Windows says no.
-    unsafe {
+pub fn run(report: impl Fn(Status), notify: impl Fn(&str, &str)) -> ! {
+    // SAFETY: plain calls. The wake event lives as long as this never-returning thread.
+    let wake_event = unsafe {
         let _ = AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &mut 0);
-        let _ = D3DKMTSetProcessSchedulingPriorityClass(
-            GetCurrentProcess(),
-            D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME,
-        );
-    }
+        CreateEventW(None, false, false, None).expect("CreateEventW failed")
+    };
+    WAKE.store(wake_event.0 as usize, Release);
+
     loop {
         // Unplugged devices, sleep and driver restarts all end up here: start afresh.
-        let Err(error) = serve(&report);
+        let Err(error) = serve(&report, &notify, wake_event);
         report(Err(error.to_string()));
         thread::sleep(Duration::from_secs(1));
     }
 }
 
-fn serve(report: &impl Fn(Status)) -> Result<Infallible> {
-    denoiser::sdk()?;
+fn serve(
+    report: &impl Fn(Status),
+    notify: &impl Fn(&str, &str),
+    wake_event: HANDLE,
+) -> Result<Infallible> {
     let devices = Devices::new()?;
     loop {
-        CHANGED.store(false, Relaxed);
+        CHANGED.store(false, Release);
         let microphone = Endpoint::new(devices.microphone()?)?;
         if microphone.is_cable() {
             return Err("The default microphone is the virtual cable. Pick a real one".into());
         }
-        let cable = Cable::find(&devices)?;
-        let ready = || report(Ok(microphone.name.clone()));
+        let mut cable = Cable::find(&devices)?;
+        let ready = || {
+            let label = if active_profile().is_some() {
+                format!("{} (voice filter)", microphone.name)
+            } else {
+                microphone.name.clone()
+            };
+            report(Ok(label));
+        };
 
-        while !CHANGED.load(Relaxed) {
+        while !CHANGED.load(Acquire) {
+            if ENROLLING.load(Acquire) {
+                enroll(&devices, &microphone, &mut cable, report, notify)?;
+                break;
+            }
+            VOICE_CHANGED.store(false, Release);
+            SESSIONS_CHANGED.store(false, Release);
             if cable.in_use()? {
-                stream(&devices, &microphone, &cable, ready)?;
+                stream(&devices, &microphone, &mut cable, ready)?;
                 break;
             }
             ready();
-            // ponytail: polling costs ~0.2% of one core; use session events if that matters.
-            thread::sleep(Duration::from_millis(250));
+            if !CHANGED.load(Acquire)
+                && !SESSIONS_CHANGED.load(Acquire)
+                && !VOICE_CHANGED.load(Acquire)
+                && !ENROLLING.load(Acquire)
+            {
+                // Event-driven sleep: zero wakeups and zero CPU while idle.
+                // SAFETY: `wake_event` is valid for the lifetime of the thread.
+                unsafe { WaitForSingleObject(wake_event, INFINITE) };
+            }
         }
     }
 }
 
-/// Carries sound until another microphone is wanted or no app is listening.
+/// Captures 20 seconds of active denoised speech to build and persist a speaker voiceprint.
+fn enroll(
+    devices: &Devices,
+    microphone: &Endpoint,
+    cable: &mut Cable,
+    report: &impl Fn(Status),
+    notify: &impl Fn(&str, &str),
+) -> Result<()> {
+    let mut denoiser = Denoiser::load()?;
+    let mut decimator = Decimator3x::new();
+    let mut noisy = Vec::with_capacity(BUFFER);
+    let mut clean = [0.0f32; FRAME];
+    let mut pcm16 = [0.0f32; FRAME_16K];
+    let mut voiced = Vec::with_capacity(ENROLL_VOICED_SAMPLES + FRAME_16K);
+    let mut hangover = 0usize;
+    let mut reported_secs = usize::MAX;
+
+    notify(
+        "Voice filter enrollment",
+        "Speak naturally for 20 seconds. Pauses are skipped automatically.",
+    );
+
+    // SAFETY: `ready` outlives the stream that signals it.
+    unsafe {
+        let ready = Owned::new(CreateEventW(None, false, false, None)?);
+        let (input, source) = open(&microphone.device, AUDCLNT_STREAMFLAGS_EVENTCALLBACK)?;
+        let mut player = if cable.in_use()? { Some(Player::start(&cable.input)?) } else { None };
+        input.SetEventHandle(*ready)?;
+        input.Start()?;
+
+        while ENROLLING.load(Acquire) && voiced.len() < ENROLL_VOICED_SAMPLES {
+            let secs = voiced.len() / SR_16K;
+            if secs != reported_secs {
+                reported_secs = secs;
+                ENROLL_SECS.store(secs, Release);
+                report(Ok(format!(
+                    "Enrolling voice ({secs}/{ENROLL_VOICED_SECS}s) — speak naturally"
+                )));
+            }
+            if WaitForSingleObject(*ready, 1000) != WAIT_OBJECT_0 {
+                ENROLLING.store(false, Release);
+                return Err("The microphone stopped sending sound".into());
+            }
+            record(&source, &mut noisy)?;
+            let (frames, _) = noisy.as_chunks();
+            for frame in frames {
+                denoiser.run(frame, &mut clean)?;
+                if let Some(p) = player.as_mut() {
+                    p.play(&clean)?;
+                }
+                decimator.process(&clean, &mut pcm16);
+                if is_voiced(&pcm16) {
+                    hangover = 15; // keep 150 ms tail so natural consonants aren't clipped
+                }
+                if hangover > 0 {
+                    hangover -= 1;
+                    voiced.extend_from_slice(&pcm16);
+                }
+            }
+            noisy.drain(..noisy.len() / FRAME * FRAME);
+
+            if CHANGED.swap(false, AcqRel) && devices.microphone_id()? != microphone.id {
+                ENROLLING.store(false, Release);
+                return Ok(());
+            }
+        }
+    }
+
+    if !ENROLLING.swap(false, AcqRel) || voiced.len() < ENROLL_VOICED_SAMPLES {
+        return Ok(());
+    }
+
+    report(Ok("Building voiceprint...".into()));
+    drop(denoiser);
+    let mut campp = Campp::load();
+    match VoiceProfile::from_enrolled_audio(&mut campp, &voiced) {
+        Ok(profile) => {
+            let _ = profile.save();
+            *VOICE_PROFILE.lock().unwrap() = Some(profile);
+            notify(
+                "Voice filter ready",
+                "Only your voice will pass through. Toggle it anytime from the tray menu.",
+            );
+        }
+        Err(e) => {
+            notify("Voice enrollment failed", &e.to_string());
+        }
+    }
+    Ok(())
+}
+
+/// Carries sound until another microphone is wanted, enrollment starts, or no app is listening.
 fn stream(
     devices: &Devices,
     microphone: &Endpoint,
-    cable: &Cable,
+    cable: &mut Cable,
     started: impl Fn(),
 ) -> Result<()> {
     let mut denoiser = Denoiser::load()?;
+    let mut gate = active_profile().map(VoiceGate::start);
     let mut noisy = Vec::with_capacity(BUFFER);
     let mut clean = [0.0; FRAME];
 
@@ -134,14 +324,24 @@ fn stream(
             let (frames, _) = noisy.as_chunks();
             for frame in frames {
                 denoiser.run(frame, &mut clean)?;
+                if let Some(g) = gate.as_mut() {
+                    g.process_frame(&mut clean);
+                }
                 player.play(&clean)?;
             }
             noisy.drain(..noisy.len() / FRAME * FRAME);
 
+            // Hot-toggle voice filter without interrupting WASAPI playback.
+            if VOICE_CHANGED.swap(false, AcqRel) {
+                gate = active_profile().map(VoiceGate::start);
+                started();
+            }
+
             // Most device changes, like a monitor waking up, have nothing to do with us.
-            let moved = CHANGED.swap(false, Relaxed) && devices.microphone_id()? != microphone.id;
-            let unheard = tick.is_multiple_of(100) && !cable.in_use()?;
-            if moved || unheard {
+            let moved = CHANGED.swap(false, AcqRel) && devices.microphone_id()? != microphone.id;
+            let session_check = SESSIONS_CHANGED.swap(false, AcqRel) || tick.is_multiple_of(100);
+            let unheard = session_check && !cable.in_use()?;
+            if moved || unheard || ENROLLING.load(Acquire) {
                 break;
             }
         }
@@ -218,7 +418,7 @@ impl Player {
         unsafe {
             let mut queued = self.client.GetCurrentPadding()? as usize;
             if queued == 0 {
-                // Either we just started, or the GPU was too busy: then leave more room.
+                // Either we just started, or the system hiccuped: leave slightly more room.
                 queued = (self.pace.target + FRAME).clamp(QUEUE, BUFFER / 2);
                 self.pace = Pace::new(queued);
                 self.sink.GetBuffer(queued as u32)?;
@@ -251,7 +451,6 @@ impl Pace {
 
     /// The size for the next frame, given how many samples are queued.
     fn resize(&mut self, queued: usize) -> usize {
-        // The GPU delivers in bursts. Following each one would make the pitch wobble.
         self.average += (queued as f32 - self.average) / 64.0;
         let correction = (self.target as f32 - self.average) / (FRAME / 2) as f32;
         FRAME.strict_add_signed((correction as isize).clamp(-4, 4))
@@ -273,6 +472,9 @@ fn stretch(from: &[f32], to: &mut [f32]) {
 struct Cable {
     input: Endpoint,
     listeners: IAudioSessionManager2,
+    notifier: IAudioSessionNotification,
+    events: IAudioSessionEvents,
+    tracked: Vec<IAudioSessionControl>,
 }
 
 impl Cable {
@@ -281,23 +483,101 @@ impl Cable {
             let found = devices.list(direction)?.into_iter().find(Endpoint::is_cable);
             Ok(found.ok_or("Install VB-CABLE to connect to other apps")?)
         };
-        // SAFETY: plain COM call.
-        let listeners = unsafe { find(eCapture)?.device.Activate(CLSCTX_ALL, None)? };
-        Ok(Self { input: find(eRender)?, listeners })
+        // SAFETY: plain COM calls; `Drop` unregisters both callbacks.
+        unsafe {
+            let listeners: IAudioSessionManager2 =
+                find(eCapture)?.device.Activate(CLSCTX_ALL, None)?;
+            let notifier: IAudioSessionNotification = SessionNotifier.into();
+            listeners.RegisterSessionNotification(&notifier)?;
+            let events: IAudioSessionEvents = SessionEvents.into();
+            Ok(Self { input: find(eRender)?, listeners, notifier, events, tracked: Vec::new() })
+        }
     }
 
-    /// Whether any app is recording from the cable.
-    fn in_use(&self) -> Result<bool> {
-        // SAFETY: plain COM calls.
+    /// Refreshes tracked sessions (so Windows delivers state transitions) and reports whether
+    /// any app is recording from the cable.
+    fn in_use(&mut self) -> Result<bool> {
+        // SAFETY: plain COM calls on the single audio thread.
         unsafe {
+            for session in self.tracked.drain(..) {
+                let _ = session.UnregisterAudioSessionNotification(&self.events);
+            }
             let sessions = self.listeners.GetSessionEnumerator()?;
+            let mut active = false;
             for i in 0..sessions.GetCount()? {
-                if sessions.GetSession(i)?.GetState()? == AudioSessionStateActive {
-                    return Ok(true);
+                let session = sessions.GetSession(i)?;
+                let state = session.GetState()?;
+                if state == AudioSessionStateActive {
+                    active = true;
+                }
+                if state != AudioSessionStateExpired
+                    && session.RegisterAudioSessionNotification(&self.events).is_ok()
+                {
+                    self.tracked.push(session);
                 }
             }
+            Ok(active)
         }
-        Ok(false)
+    }
+}
+
+impl Drop for Cable {
+    fn drop(&mut self) {
+        // SAFETY: registered in `find` and `in_use`.
+        unsafe {
+            for session in self.tracked.drain(..) {
+                let _ = session.UnregisterAudioSessionNotification(&self.events);
+            }
+            let _ = self.listeners.UnregisterSessionNotification(&self.notifier);
+        }
+    }
+}
+
+#[implement(IAudioSessionNotification)]
+struct SessionNotifier;
+
+impl IAudioSessionNotification_Impl for SessionNotifier_Impl {
+    fn OnSessionCreated(&self, _: Ref<IAudioSessionControl>) -> windows::core::Result<()> {
+        SESSIONS_CHANGED.store(true, Release);
+        wake();
+        Ok(())
+    }
+}
+
+#[implement(IAudioSessionEvents)]
+struct SessionEvents;
+
+impl IAudioSessionEvents_Impl for SessionEvents_Impl {
+    fn OnDisplayNameChanged(&self, _: &PCWSTR, _: *const GUID) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn OnIconPathChanged(&self, _: &PCWSTR, _: *const GUID) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn OnSimpleVolumeChanged(&self, _: f32, _: BOOL, _: *const GUID) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn OnChannelVolumeChanged(
+        &self,
+        _: u32,
+        _: *const f32,
+        _: u32,
+        _: *const GUID,
+    ) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn OnGroupingParamChanged(&self, _: *const GUID, _: *const GUID) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn OnStateChanged(&self, _: AudioSessionState) -> windows::core::Result<()> {
+        SESSIONS_CHANGED.store(true, Release);
+        wake();
+        Ok(())
+    }
+    fn OnSessionDisconnected(&self, _: AudioSessionDisconnectReason) -> windows::core::Result<()> {
+        SESSIONS_CHANGED.store(true, Release);
+        wake();
+        Ok(())
     }
 }
 
@@ -402,12 +682,14 @@ impl IMMNotificationClient_Impl for Watcher_Impl {
         _: ERole,
         _: &PCWSTR,
     ) -> windows::core::Result<()> {
-        CHANGED.store(true, Relaxed);
+        CHANGED.store(true, Release);
+        wake();
         Ok(())
     }
 
     fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> windows::core::Result<()> {
-        CHANGED.store(true, Relaxed);
+        CHANGED.store(true, Release);
+        wake();
         Ok(())
     }
 
@@ -428,19 +710,19 @@ impl IMMNotificationClient_Impl for Watcher_Impl {
 mod tests {
     use super::*;
 
-    /// Simulates clocks that disagree and a GPU that delivers four frames every 40 ms, late.
+    /// Simulates clocks that disagree and a bursty producer.
     #[test]
     fn queue_survives_drift_and_bursts() {
         for drift in [-0.001, 0.0, 0.001] {
             let mut pace = Pace::new(QUEUE);
             let mut queued = QUEUE as f64;
             for frame in 0..100_000 {
-                if frame % 4 == 0 {
-                    queued -= 4.0 * FRAME as f64 * (1.0 + drift);
+                if frame % 2 == 0 {
+                    queued -= 2.0 * FRAME as f64 * (1.0 + drift);
                 }
                 queued += pace.resize(queued.max(0.0) as usize) as f64;
                 let full = queued + FRAME as f64 > BUFFER as f64;
-                assert!(!full && (frame % 4 != 3 || queued > 0.0), "{queued} queued at {drift}");
+                assert!(!full && (frame % 2 != 1 || queued > 0.0), "{queued} queued at {drift}");
             }
         }
     }

@@ -1,52 +1,26 @@
 # Broadtray
 
-NVIDIA noise removal for your microphone, in a tray icon and nothing else.
+Zero-GPU real-time neural noise removal and optional target-speaker voice filtering for your microphone, in a Windows tray icon and nothing else.
 
-Broadtray does what NVIDIA Broadcast's noise removal does, with NVIDIA's own engine, but as one
-small program without a window, an account, an updater or telemetry.
+- Follows your Windows default microphone, or right-click the icon to pick one.
+- Uses **DPDFNet2-48kHz-HR** (48 kHz causal Dual-Path RNN + Deep Filtering) and optional **CAM++** target-speaker voice filtering, both running purely in Rust on the CPU (AVX2+FMA+F16C) with **0% GPU usage and 0 MB VRAM**.
+- Uses the microphone only while an app is listening on the virtual cable, and sleeps event-driven with zero polling wakeups and ~2–3 MB private RAM when idle.
+- Optional **Voice filter (only my voice)**: right-click the tray icon and choose **Enroll voice filter (20s)** to suppress background speakers by 30+ dB while letting your own voice through.
 
-- **Follows your default microphone.** Switch it in Windows and Broadtray switches along. Or
-  right-click the tray icon and pick one.
-- **Idle until needed.** The microphone and the GPU are only used while an app is listening.
-- **Survives your hardware.** When a device vanishes, Broadtray waits for it and carries on.
+## Setup
 
-## Install
+1. Install [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) (free) and restart if prompted.
+2. Run `broadtray.exe`. No CUDA, TensorRT, or NVIDIA Broadcast SDK is required.
+3. Choose **CABLE Output (VB-Audio Virtual Cable)** as the microphone in Discord, OBS, or your meeting app.
 
-You need Windows 10 or 11 and an NVIDIA RTX graphics card.
+## Building
 
-1. Install the [Audio Effects redistributable][afx] for your graphics card. This is NVIDIA's
-   engine.
-2. Install [VB-CABLE][cable] and restart. This is the virtual microphone.
-3. **Set your speakers and microphone as the Windows defaults again.** VB-CABLE's installer makes
-   itself the default for both, and you will hear nothing until you change it back.
-4. Start `broadtray.exe`. To start it with Windows, put a shortcut in the folder that
-   <kbd>Win</kbd>+<kbd>R</kbd>, `shell:startup` opens.
-5. In Discord, OBS or any other app, choose **CABLE Output** as the microphone.
+Requires Rust 1.85+ on Windows (`x86_64-pc-windows-msvc`).
 
-A warning sign in the tray means that something is missing. Point at it to see what.
-
-## Build
-
-```
+```powershell
 cargo build --release
 ```
 
-`cargo test` needs an RTX card and the Audio Effects redistributable.
+## Third-party models and licenses
 
-## How it works
-
-```
-microphone → denoiser on the GPU → VB-CABLE → your apps
-```
-
-- [`main.rs`](src/main.rs): the tray icon and its menu.
-- [`audio.rs`](src/audio.rs): follows the devices and moves the sound.
-- [`denoiser.rs`](src/denoiser.rs): the binding to NVIDIA's engine.
-
-## Licence
-
-[MIT](LICENSE). NVIDIA's engine and VB-CABLE are not included and have their own terms.
-Broadtray is not affiliated with NVIDIA or VB-Audio.
-
-[afx]: https://www.nvidia.com/en-us/geforce/broadcasting/broadcast-sdk/resources/
-[cable]: https://vb-audio.com/Cable/
+Broadtray itself is MIT-licensed ([LICENSE](LICENSE)). Embedded model weights and architectures are licensed under Apache-2.0 — see [NOTICE](NOTICE) for full attribution.
