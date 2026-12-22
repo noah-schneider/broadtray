@@ -2,8 +2,6 @@
 #![windows_subsystem = "windows"]
 
 mod audio;
-mod denoiser;
-mod voiceprint;
 
 use std::{
     env, fs, io, mem,
@@ -12,6 +10,7 @@ use std::{
     thread,
 };
 
+use broadtray::{Result, voiceprint::ENROLL_VOICED_SECS};
 use windows::{
     Win32::{
         Foundation::*,
@@ -24,10 +23,6 @@ use windows::{
     },
     core::{HSTRING, PCWSTR, w},
 };
-
-use crate::voiceprint::ENROLL_VOICED_SECS;
-
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// The microphone in use, or what is wrong.
 type Status = std::result::Result<String, String>;

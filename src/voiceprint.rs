@@ -763,6 +763,7 @@ fn profile_path() -> io::Result<PathBuf> {
 }
 
 /// 15-tap linear-phase low-pass FIR decimator (`48 kHz -> 16 kHz`, cutoff ~7.2 kHz).
+#[derive(Default)]
 pub struct Decimator3x {
     hist: [f32; 15],
 }

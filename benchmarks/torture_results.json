@@ -1,0 +1,838 @@
+{
+  "01_fan_real": {
+    "noisy": {
+      "SIG": 3.654,
+      "BAK": 3.034,
+      "OVRL": 2.802
+    },
+    "nvidia_denoise": {
+      "SIG": 3.481,
+      "BAK": 4.096,
+      "OVRL": 3.213
+    },
+    "nvidia_dereverb": {
+      "SIG": 3.499,
+      "BAK": 4.101,
+      "OVRL": 3.233
+    },
+    "broadtray_df3": {
+      "SIG": 3.446,
+      "BAK": 4.091,
+      "OVRL": 3.187
+    },
+    "df3_hpf": {
+      "SIG": 3.46,
+      "BAK": 4.102,
+      "OVRL": 3.205
+    },
+    "dpdfnet2_48khz_hr": {
+      "SIG": 3.583,
+      "BAK": 4.16,
+      "OVRL": 3.343
+    },
+    "dpdfnet8_48khz_hr": {
+      "SIG": 3.629,
+      "BAK": 4.176,
+      "OVRL": 3.388
+    },
+    "dpdfnet8_48khz_hr_hpf": {
+      "SIG": 3.621,
+      "BAK": 4.16,
+      "OVRL": 3.372
+    },
+    "dpdfnet8_dsp_tse": {
+      "SIG": 3.616,
+      "BAK": 4.165,
+      "OVRL": 3.369
+    },
+    "rust_dpdfnet2": {
+      "SIG": 3.564,
+      "BAK": 4.152,
+      "OVRL": 3.321
+    },
+    "rust_dpdfnet2_campp": {
+      "SIG": 2.766,
+      "BAK": 4.023,
+      "OVRL": 2.353
+    }
+  },
+  "02_typing_real": {
+    "noisy": {
+      "SIG": 3.621,
+      "BAK": 3.04,
+      "OVRL": 2.805
+    },
+    "nvidia_denoise": {
+      "SIG": 3.699,
+      "BAK": 4.158,
+      "OVRL": 3.433
+    },
+    "nvidia_dereverb": {
+      "SIG": 3.666,
+      "BAK": 4.167,
+      "OVRL": 3.414
+    },
+    "broadtray_df3": {
+      "SIG": 3.656,
+      "BAK": 4.19,
+      "OVRL": 3.422
+    },
+    "df3_hpf": {
+      "SIG": 3.67,
+      "BAK": 4.194,
+      "OVRL": 3.437
+    },
+    "dpdfnet2_48khz_hr": {
+      "SIG": 3.698,
+      "BAK": 4.224,
+      "OVRL": 3.475
+    },
+    "dpdfnet8_48khz_hr": {
+      "SIG": 3.715,
+      "BAK": 4.22,
+      "OVRL": 3.487
+    },
+    "dpdfnet8_48khz_hr_hpf": {
+      "SIG": 3.739,
+      "BAK": 4.23,
+      "OVRL": 3.517
+    },
+    "dpdfnet8_dsp_tse": {
+      "SIG": 3.729,
+      "BAK": 4.229,
+      "OVRL": 3.504
+    },
+    "rust_dpdfnet2": {
+      "SIG": 3.687,
+      "BAK": 4.209,
+      "OVRL": 3.457
+    },
+    "rust_dpdfnet2_campp": {
+      "SIG": 2.941,
+      "BAK": 4.074,
+      "OVRL": 2.497
+    }
+  },
+  "03_snr0_chaos": {
+    "noisy": {
+      "SIG": 3.571,
+      "BAK": 2.619,
+      "OVRL": 2.55,
+      "SI_SDR": 6.05,
+      "lag_ms": 0.0,
+      "HF_dB": 8.0
+    },
+    "nvidia_denoise": {
+      "SIG": 3.182,
+      "BAK": 3.948,
+      "OVRL": 2.895,
+      "SI_SDR": 18.78,
+      "lag_ms": 70.0,
+      "HF_dB": 4.9
+    },
+    "nvidia_dereverb": {
+      "SIG": 3.147,
+      "BAK": 3.968,
+      "OVRL": 2.869,
+      "SI_SDR": 20.4,
+      "lag_ms": 70.0,
+      "HF_dB": 5.4
+    },
+    "broadtray_df3": {
+      "SIG": 3.368,
+      "BAK": 4.119,
+      "OVRL": 3.135,
+      "SI_SDR": 20.02,
+      "lag_ms": 30.0,
+      "HF_dB": 5.8
+    },
+    "df3_hpf": {
+      "SIG": 3.331,
+      "BAK": 4.102,
+      "OVRL": 3.092,
+      "SI_SDR": 9.28,
+      "lag_ms": 30.0,
+      "HF_dB": 5.8
+    },
+    "dpdfnet2_48khz_hr": {
+      "SIG": 3.342,
+      "BAK": 4.126,
+      "OVRL": 3.119,
+      "SI_SDR": 22.12,
+      "lag_ms": 0.0,
+      "HF_dB": 6.0
+    },
+    "dpdfnet8_48khz_hr": {
+      "SIG": 3.389,
+      "BAK": 4.042,
+      "OVRL": 3.123,
+      "SI_SDR": 22.4,
+      "lag_ms": 0.0,
+      "HF_dB": 5.9
+    },
+    "dpdfnet8_48khz_hr_hpf": {
+      "SIG": 3.289,
+      "BAK": 4.051,
+      "OVRL": 3.044,
+      "SI_SDR": 9.43,
+      "lag_ms": 0.0,
+      "HF_dB": 5.9
+    },
+    "dpdfnet8_dsp_tse": {
+      "SIG": 3.394,
+      "BAK": 4.076,
+      "OVRL": 3.129,
+      "SI_SDR": 2.67,
+      "lag_ms": 0.0,
+      "HF_dB": 5.4
+    },
+    "usef_tse_8k": {
+      "SIG": 3.184,
+      "BAK": 3.728,
+      "OVRL": 2.829,
+      "SI_SDR": 5.52,
+      "lag_ms": 0.0,
+      "HF_dB": -6.2
+    },
+    "rust_dpdfnet2": {
+      "SIG": 3.399,
+      "BAK": 4.107,
+      "OVRL": 3.146,
+      "SI_SDR": 22.13,
+      "lag_ms": 50.0,
+      "HF_dB": 6.0
+    },
+    "rust_dpdfnet2_campp": {
+      "SIG": 3.399,
+      "BAK": 4.107,
+      "OVRL": 3.146,
+      "SI_SDR": 22.13,
+      "lag_ms": 50.0,
+      "HF_dB": 6.0
+    }
+  },
+  "04_desk_thumps_claps": {
+    "noisy": {
+      "SIG": 3.376,
+      "BAK": 3.438,
+      "OVRL": 2.798,
+      "SI_SDR": 2.29,
+      "lag_ms": 0.0,
+      "HF_dB": 0.5
+    },
+    "nvidia_denoise": {
+      "SIG": 3.43,
+      "BAK": 4.06,
+      "OVRL": 3.149,
+      "SI_SDR": 14.24,
+      "lag_ms": 70.0,
+      "HF_dB": -0.3
+    },
+    "nvidia_dereverb": {
+      "SIG": 3.471,
+      "BAK": 4.104,
+      "OVRL": 3.203,
+      "SI_SDR": 21.86,
+      "lag_ms": 70.0,
+      "HF_dB": -0.1
+    },
+    "broadtray_df3": {
+      "SIG": 3.442,
+      "BAK": 4.116,
+      "OVRL": 3.197,
+      "SI_SDR": 11.77,
+      "lag_ms": 30.0,
+      "HF_dB": -0.1
+    },
+    "df3_hpf": {
+      "SIG": 3.387,
+      "BAK": 4.088,
+      "OVRL": 3.144,
+      "SI_SDR": 9.17,
+      "lag_ms": 30.0,
+      "HF_dB": -0.1
+    },
+    "dpdfnet2_48khz_hr": {
+      "SIG": 3.409,
+      "BAK": 4.032,
+      "OVRL": 3.13,
+      "SI_SDR": 25.26,
+      "lag_ms": 0.0,
+      "HF_dB": -0.0
+    },
+    "dpdfnet8_48khz_hr": {
+      "SIG": 3.466,
+      "BAK": 4.112,
+      "OVRL": 3.22,
+      "SI_SDR": 25.6,
+      "lag_ms": 0.0,
+      "HF_dB": -0.1
+    },
+    "dpdfnet8_48khz_hr_hpf": {
+      "SIG": 3.382,
+      "BAK": 4.13,
+      "OVRL": 3.162,
+      "SI_SDR": 9.53,
+      "lag_ms": 0.0,
+      "HF_dB": -0.1
+    },
+    "dpdfnet8_dsp_tse": {
+      "SIG": 3.419,
+      "BAK": 4.11,
+      "OVRL": 3.164,
+      "SI_SDR": 6.29,
+      "lag_ms": 0.0,
+      "HF_dB": -1.5
+    },
+    "usef_tse_8k": {
+      "SIG": 3.09,
+      "BAK": 3.728,
+      "OVRL": 2.742,
+      "SI_SDR": 3.09,
+      "lag_ms": 0.0,
+      "HF_dB": -10.5
+    },
+    "rust_dpdfnet2": {
+      "SIG": 3.452,
+      "BAK": 4.034,
+      "OVRL": 3.168,
+      "SI_SDR": 25.26,
+      "lag_ms": 50.0,
+      "HF_dB": -0.0
+    },
+    "rust_dpdfnet2_campp": {
+      "SIG": 3.451,
+      "BAK": 4.034,
+      "OVRL": 3.167,
+      "SI_SDR": 24.52,
+      "lag_ms": 50.0,
+      "HF_dB": -0.0
+    }
+  },
+  "05_heavy_reverb": {
+    "noisy": {
+      "SIG": 2.245,
+      "BAK": 2.802,
+      "OVRL": 1.868,
+      "SI_SDR": -7.04,
+      "lag_ms": 6.0,
+      "HF_dB": 0.9
+    },
+    "nvidia_denoise": {
+      "SIG": 2.676,
+      "BAK": 2.769,
+      "OVRL": 1.953,
+      "SI_SDR": -6.82,
+      "lag_ms": 76.0,
+      "HF_dB": -1.9
+    },
+    "nvidia_dereverb": {
+      "SIG": 2.594,
+      "BAK": 3.767,
+      "OVRL": 2.296,
+      "SI_SDR": -6.18,
+      "lag_ms": 70.0,
+      "HF_dB": -3.5
+    },
+    "broadtray_df3": {
+      "SIG": 2.811,
+      "BAK": 3.868,
+      "OVRL": 2.537,
+      "SI_SDR": -6.71,
+      "lag_ms": 30.0,
+      "HF_dB": 0.2
+    },
+    "df3_hpf": {
+      "SIG": 2.747,
+      "BAK": 3.425,
+      "OVRL": 2.303,
+      "SI_SDR": -7.01,
+      "lag_ms": 30.0,
+      "HF_dB": 0.2
+    },
+    "dpdfnet2_48khz_hr": {
+      "SIG": 2.665,
+      "BAK": 3.515,
+      "OVRL": 2.269,
+      "SI_SDR": -6.62,
+      "lag_ms": 0.0,
+      "HF_dB": 0.5
+    },
+    "dpdfnet8_48khz_hr": {
+      "SIG": 2.833,
+      "BAK": 3.486,
+      "OVRL": 2.378,
+      "SI_SDR": -6.67,
+      "lag_ms": 0.0,
+      "HF_dB": 0.4
+    },
+    "dpdfnet8_48khz_hr_hpf": {
+      "SIG": 2.786,
+      "BAK": 3.663,
+      "OVRL": 2.421,
+      "SI_SDR": -7.09,
+      "lag_ms": 0.0,
+      "HF_dB": 0.4
+    },
+    "dpdfnet8_dsp_tse": {
+      "SIG": 2.778,
+      "BAK": 3.653,
+      "OVRL": 2.41,
+      "SI_SDR": -7.91,
+      "lag_ms": 0.0,
+      "HF_dB": -0.2
+    },
+    "usef_tse_8k": {
+      "SIG": 2.87,
+      "BAK": 3.24,
+      "OVRL": 2.431,
+      "SI_SDR": -0.66,
+      "lag_ms": -0.0,
+      "HF_dB": -12.1
+    },
+    "rust_dpdfnet2": {
+      "SIG": 2.686,
+      "BAK": 3.535,
+      "OVRL": 2.291,
+      "SI_SDR": -6.62,
+      "lag_ms": 50.0,
+      "HF_dB": 0.5
+    },
+    "rust_dpdfnet2_campp": {
+      "SIG": 2.675,
+      "BAK": 3.536,
+      "OVRL": 2.284,
+      "SI_SDR": -6.63,
+      "lag_ms": 50.0,
+      "HF_dB": 0.5
+    }
+  },
+  "06_music_bleed": {
+    "noisy": {
+      "SIG": 2.174,
+      "BAK": 1.417,
+      "OVRL": 1.393,
+      "SI_SDR": 2.91,
+      "lag_ms": 0.0,
+      "HF_dB": 0.3
+    },
+    "nvidia_denoise": {
+      "SIG": 3.193,
+      "BAK": 1.934,
+      "OVRL": 1.969,
+      "SI_SDR": 8.43,
+      "lag_ms": 70.0,
+      "HF_dB": -0.2
+    },
+    "nvidia_dereverb": {
+      "SIG": 3.053,
+      "BAK": 3.775,
+      "OVRL": 2.707,
+      "SI_SDR": 10.24,
+      "lag_ms": 70.0,
+      "HF_dB": -0.5
+    },
+    "broadtray_df3": {
+      "SIG": 3.161,
+      "BAK": 3.782,
+      "OVRL": 2.82,
+      "SI_SDR": 12.45,
+      "lag_ms": 30.0,
+      "HF_dB": -0.2
+    },
+    "df3_hpf": {
+      "SIG": 3.132,
+      "BAK": 3.806,
+      "OVRL": 2.806,
+      "SI_SDR": 8.0,
+      "lag_ms": 30.0,
+      "HF_dB": -0.2
+    },
+    "dpdfnet2_48khz_hr": {
+      "SIG": 3.135,
+      "BAK": 3.936,
+      "OVRL": 2.866,
+      "SI_SDR": 14.25,
+      "lag_ms": 0.0,
+      "HF_dB": -0.0
+    },
+    "dpdfnet8_48khz_hr": {
+      "SIG": 3.138,
+      "BAK": 3.773,
+      "OVRL": 2.788,
+      "SI_SDR": 15.1,
+      "lag_ms": 0.0,
+      "HF_dB": -0.1
+    },
+    "dpdfnet8_48khz_hr_hpf": {
+      "SIG": 3.135,
+      "BAK": 3.808,
+      "OVRL": 2.805,
+      "SI_SDR": 8.63,
+      "lag_ms": 0.0,
+      "HF_dB": -0.1
+    },
+    "dpdfnet8_dsp_tse": {
+      "SIG": 3.085,
+      "BAK": 3.876,
+      "OVRL": 2.773,
+      "SI_SDR": 4.41,
+      "lag_ms": 0.0,
+      "HF_dB": -0.7
+    },
+    "usef_tse_8k": {
+      "SIG": 3.248,
+      "BAK": 3.72,
+      "OVRL": 2.888,
+      "SI_SDR": 5.98,
+      "lag_ms": 0.0,
+      "HF_dB": -8.3
+    },
+    "rust_dpdfnet2": {
+      "SIG": 3.247,
+      "BAK": 3.923,
+      "OVRL": 2.945,
+      "SI_SDR": 14.25,
+      "lag_ms": 50.0,
+      "HF_dB": -0.0
+    },
+    "rust_dpdfnet2_campp": {
+      "SIG": 3.247,
+      "BAK": 3.923,
+      "OVRL": 2.945,
+      "SI_SDR": 14.25,
+      "lag_ms": 50.0,
+      "HF_dB": -0.0
+    }
+  },
+  "07_whisper_low_snr": {
+    "noisy": {
+      "SIG": 2.522,
+      "BAK": 1.812,
+      "OVRL": 1.683,
+      "SI_SDR": -2.9,
+      "lag_ms": 0.0,
+      "HF_dB": 0.7
+    },
+    "nvidia_denoise": {
+      "SIG": 2.785,
+      "BAK": 3.958,
+      "OVRL": 2.503,
+      "SI_SDR": 7.45,
+      "lag_ms": 70.0,
+      "HF_dB": -1.5
+    },
+    "nvidia_dereverb": {
+      "SIG": 2.862,
+      "BAK": 3.88,
+      "OVRL": 2.556,
+      "SI_SDR": 7.83,
+      "lag_ms": 70.0,
+      "HF_dB": -1.7
+    },
+    "broadtray_df3": {
+      "SIG": 3.127,
+      "BAK": 3.85,
+      "OVRL": 2.766,
+      "SI_SDR": 8.23,
+      "lag_ms": 30.0,
+      "HF_dB": -0.3
+    },
+    "df3_hpf": {
+      "SIG": 3.175,
+      "BAK": 4.003,
+      "OVRL": 2.884,
+      "SI_SDR": 6.07,
+      "lag_ms": 30.0,
+      "HF_dB": -0.3
+    },
+    "dpdfnet2_48khz_hr": {
+      "SIG": 2.976,
+      "BAK": 4.002,
+      "OVRL": 2.712,
+      "SI_SDR": 10.81,
+      "lag_ms": 0.0,
+      "HF_dB": -0.1
+    },
+    "dpdfnet8_48khz_hr": {
+      "SIG": 3.215,
+      "BAK": 4.029,
+      "OVRL": 2.92,
+      "SI_SDR": 11.33,
+      "lag_ms": 0.0,
+      "HF_dB": -0.2
+    },
+    "dpdfnet8_48khz_hr_hpf": {
+      "SIG": 3.255,
+      "BAK": 4.037,
+      "OVRL": 2.953,
+      "SI_SDR": 7.66,
+      "lag_ms": 0.0,
+      "HF_dB": -0.2
+    },
+    "dpdfnet8_dsp_tse": {
+      "SIG": 3.227,
+      "BAK": 3.83,
+      "OVRL": 2.83,
+      "SI_SDR": 3.11,
+      "lag_ms": 0.0,
+      "HF_dB": -0.8
+    },
+    "usef_tse_8k": {
+      "SIG": 2.874,
+      "BAK": 3.767,
+      "OVRL": 2.571,
+      "SI_SDR": 5.05,
+      "lag_ms": 0.0,
+      "HF_dB": -19.3
+    },
+    "rust_dpdfnet2": {
+      "SIG": 2.986,
+      "BAK": 4.06,
+      "OVRL": 2.733,
+      "SI_SDR": 10.81,
+      "lag_ms": 50.0,
+      "HF_dB": -0.1
+    },
+    "rust_dpdfnet2_campp": {
+      "SIG": 2.993,
+      "BAK": 4.061,
+      "OVRL": 2.74,
+      "SI_SDR": 10.39,
+      "lag_ms": 50.0,
+      "HF_dB": -0.2
+    }
+  },
+  "08_bg_speaker_alt": {
+    "noisy": {
+      "SIG": 3.544,
+      "BAK": 4.016,
+      "OVRL": 3.242,
+      "SI_SDR": 1.19,
+      "lag_ms": 0.0,
+      "HF_dB": 1.7,
+      "target_delta_db": 0.01,
+      "interf_suppression_db": -0.02,
+      "target_to_interf_db": 2.59
+    },
+    "nvidia_denoise": {
+      "SIG": 3.518,
+      "BAK": 3.983,
+      "OVRL": 3.211,
+      "SI_SDR": 1.23,
+      "lag_ms": 70.0,
+      "HF_dB": 1.5,
+      "target_delta_db": -0.02,
+      "interf_suppression_db": 0.02,
+      "target_to_interf_db": 2.6
+    },
+    "nvidia_dereverb": {
+      "SIG": 3.552,
+      "BAK": 4.009,
+      "OVRL": 3.249,
+      "SI_SDR": 1.16,
+      "lag_ms": 70.0,
+      "HF_dB": 1.5,
+      "target_delta_db": -0.05,
+      "interf_suppression_db": 0.0,
+      "target_to_interf_db": 2.55
+    },
+    "broadtray_df3": {
+      "SIG": 3.562,
+      "BAK": 4.086,
+      "OVRL": 3.294,
+      "SI_SDR": 1.23,
+      "lag_ms": 30.0,
+      "HF_dB": 1.5,
+      "target_delta_db": -0.19,
+      "interf_suppression_db": 0.2,
+      "target_to_interf_db": 2.6
+    },
+    "df3_hpf": {
+      "SIG": 3.585,
+      "BAK": 4.05,
+      "OVRL": 3.307,
+      "SI_SDR": 0.45,
+      "lag_ms": 30.0,
+      "HF_dB": 1.5,
+      "target_delta_db": -0.23,
+      "interf_suppression_db": 0.24,
+      "target_to_interf_db": 2.61
+    },
+    "dpdfnet2_48khz_hr": {
+      "SIG": 3.555,
+      "BAK": 4.073,
+      "OVRL": 3.284,
+      "SI_SDR": 1.33,
+      "lag_ms": 0.0,
+      "HF_dB": 1.6,
+      "target_delta_db": -0.06,
+      "interf_suppression_db": 0.11,
+      "target_to_interf_db": 2.65
+    },
+    "dpdfnet8_48khz_hr": {
+      "SIG": 3.526,
+      "BAK": 3.994,
+      "OVRL": 3.219,
+      "SI_SDR": 1.29,
+      "lag_ms": 0.0,
+      "HF_dB": 1.6,
+      "target_delta_db": -0.11,
+      "interf_suppression_db": 0.12,
+      "target_to_interf_db": 2.61
+    },
+    "dpdfnet8_48khz_hr_hpf": {
+      "SIG": 3.51,
+      "BAK": 3.896,
+      "OVRL": 3.153,
+      "SI_SDR": 0.46,
+      "lag_ms": 0.0,
+      "HF_dB": 1.6,
+      "target_delta_db": -0.14,
+      "interf_suppression_db": 0.15,
+      "target_to_interf_db": 2.62
+    },
+    "dpdfnet8_dsp_tse": {
+      "SIG": 3.243,
+      "BAK": 3.668,
+      "OVRL": 2.761,
+      "SI_SDR": 1.14,
+      "lag_ms": 0.0,
+      "HF_dB": -1.5,
+      "target_delta_db": -3.02,
+      "interf_suppression_db": 34.4,
+      "target_to_interf_db": 33.98
+    },
+    "usef_tse_8k": {
+      "SIG": 2.892,
+      "BAK": 3.177,
+      "OVRL": 2.387,
+      "SI_SDR": -0.42,
+      "lag_ms": 0.0,
+      "HF_dB": -10.6,
+      "target_delta_db": 9.27,
+      "interf_suppression_db": -0.28,
+      "target_to_interf_db": 11.59
+    },
+    "rust_dpdfnet2": {
+      "SIG": 3.546,
+      "BAK": 4.065,
+      "OVRL": 3.278,
+      "SI_SDR": 1.33,
+      "lag_ms": 50.0,
+      "HF_dB": 1.6,
+      "target_delta_db": -0.06,
+      "interf_suppression_db": 0.11,
+      "target_to_interf_db": 2.65
+    },
+    "rust_dpdfnet2_campp": {
+      "SIG": 3.331,
+      "BAK": 3.871,
+      "OVRL": 2.936,
+      "SI_SDR": 4.32,
+      "lag_ms": 50.0,
+      "HF_dB": -0.0,
+      "target_delta_db": -1.05,
+      "interf_suppression_db": 9.79,
+      "target_to_interf_db": 11.34
+    }
+  },
+  "09_bg_speaker_overlap": {
+    "noisy": {
+      "SIG": 3.286,
+      "BAK": 2.046,
+      "OVRL": 2.028,
+      "SI_SDR": 1.6,
+      "lag_ms": 0.0,
+      "HF_dB": 1.9
+    },
+    "nvidia_denoise": {
+      "SIG": 3.155,
+      "BAK": 3.343,
+      "OVRL": 2.623,
+      "SI_SDR": 0.33,
+      "lag_ms": 70.0,
+      "HF_dB": -1.2
+    },
+    "nvidia_dereverb": {
+      "SIG": 3.142,
+      "BAK": 2.399,
+      "OVRL": 2.13,
+      "SI_SDR": 0.9,
+      "lag_ms": 70.0,
+      "HF_dB": -1.7
+    },
+    "broadtray_df3": {
+      "SIG": 3.265,
+      "BAK": 3.638,
+      "OVRL": 2.845,
+      "SI_SDR": 1.0,
+      "lag_ms": 30.0,
+      "HF_dB": -3.5
+    },
+    "df3_hpf": {
+      "SIG": 3.294,
+      "BAK": 3.594,
+      "OVRL": 2.831,
+      "SI_SDR": 0.17,
+      "lag_ms": 30.0,
+      "HF_dB": -3.7
+    },
+    "dpdfnet2_48khz_hr": {
+      "SIG": 3.019,
+      "BAK": 2.653,
+      "OVRL": 2.14,
+      "SI_SDR": 2.39,
+      "lag_ms": 0.0,
+      "HF_dB": -2.2
+    },
+    "dpdfnet8_48khz_hr": {
+      "SIG": 3.102,
+      "BAK": 2.066,
+      "OVRL": 1.902,
+      "SI_SDR": 1.16,
+      "lag_ms": 0.0,
+      "HF_dB": -1.0
+    },
+    "dpdfnet8_48khz_hr_hpf": {
+      "SIG": 3.08,
+      "BAK": 2.154,
+      "OVRL": 1.941,
+      "SI_SDR": 0.4,
+      "lag_ms": 0.0,
+      "HF_dB": -0.9
+    },
+    "dpdfnet8_dsp_tse": {
+      "SIG": 3.077,
+      "BAK": 3.063,
+      "OVRL": 2.381,
+      "SI_SDR": -6.93,
+      "lag_ms": 0.0,
+      "HF_dB": -8.6
+    },
+    "usef_tse_8k": {
+      "SIG": 2.99,
+      "BAK": 3.431,
+      "OVRL": 2.568,
+      "SI_SDR": 2.36,
+      "lag_ms": 0.0,
+      "HF_dB": -9.4
+    },
+    "rust_dpdfnet2": {
+      "SIG": 2.977,
+      "BAK": 2.79,
+      "OVRL": 2.188,
+      "SI_SDR": 2.39,
+      "lag_ms": 50.0,
+      "HF_dB": -2.2
+    },
+    "rust_dpdfnet2_campp": {
+      "SIG": 2.752,
+      "BAK": 3.363,
+      "OVRL": 2.302,
+      "SI_SDR": -2.22,
+      "lag_ms": 50.0,
+      "HF_dB": -5.0
+    }
+  }
+}

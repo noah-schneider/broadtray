@@ -1,26 +1,61 @@
 # Broadtray
 
-Zero-GPU real-time neural noise removal and optional target-speaker voice filtering for your microphone, in a Windows tray icon and nothing else.
+**Zero-GPU, 3 MB real-time neural noise removal and optional target-speaker voice filtering for your microphone — in a Windows tray icon and nothing else.**
 
-- Follows your Windows default microphone, or right-click the icon to pick one.
-- Uses **DPDFNet2-48kHz-HR** (48 kHz causal Dual-Path RNN + Deep Filtering) and optional **CAM++** target-speaker voice filtering, both running purely in Rust on the CPU (AVX2+FMA+F16C) with **0% GPU usage and 0 MB VRAM**.
-- Uses the microphone only while an app is listening on the virtual cable, and sleeps event-driven with zero polling wakeups and ~2–3 MB private RAM when idle.
-- Optional **Voice filter (only my voice)**: right-click the tray icon and choose **Enroll voice filter (20s)** to suppress background speakers by 30+ dB while letting your own voice through.
+Broadtray runs 48 kHz **DPDFNet2-48kHz-HR** and optional **CAM++** speaker verification purely in Rust on the CPU (AVX2+FMA+F16C), with zero CUDA/TensorRT dependencies, zero VRAM usage, zero settings windows, and event-driven WASAPI idle sleep.
+
+## Highlights vs. NVIDIA Broadcast
+
+| Metric | NVIDIA Audio Effects SDK | Broadtray |
+|---|---:|---:|
+| **Streaming Private RAM** | 629 MB | **3.38 MB** *(186× lower)* |
+| **Post-Stream Idle RAM** | 298 MB | **3.30 MB** *(90× lower)* |
+| **Dedicated + Shared VRAM** | 301 MB | **0 MB** |
+| **GPU Utilization** | 12.4% | **0.0%** |
+| **Idle CPU & Polling Wakeups** | 0.06% (250 ms poll) | **0.00%** *(0 wakeups)* |
+| **Desk Thumps & Claps (SI-SDR)** | +14.2 dB | **+25.3 dB** *(+11.1 dB)* |
+| **Music Bleed +3 dB (SI-SDR)** | +8.4 dB | **+14.2 dB** *(+5.8 dB)* |
+| **0 dB Multi-Noise Chaos (SI-SDR)** | +18.8 dB | **+22.1 dB** *(+3.3 dB)* |
+| **Real Fan Noise (DNSMOS OVRL)** | 3.213 | **3.321** |
+| **Background Speaker Mute (CAM++)** | 0.0 dB | **−36.5 dB** *(optional)* |
+
+See [`benchmarks/README.md`](benchmarks/README.md) for the full 9-scenario torture suite, `cargo bench` latency percentiles (`1.24 ms` per 10 ms frame), and reproduction scripts.
+
+## Features
+
+- **Tray-only UX:** No main window, no Electron/WebView, no update nags. Right-click the tray icon to switch microphones, toggle the voice filter, or quit.
+- **Follows your Windows default mic:** Automatically tracks external mic switchers (Stream Deck, Wave Link, Windows Sound settings) in ~70 ms, or pin a specific mic from the tray menu.
+- **Instant idle release:** Uses `IAudioSessionNotification` / `IAudioSessionEvents` on the virtual cable — only opens your microphone while an app is actively recording, and releases it in ~9 ms when the app stops.
+- **Optional Voice Filter (only my voice):** Right-click the tray icon → **Enroll voice filter (20s)** and speak naturally. Silences are skipped automatically, and Broadtray builds a multi-prototype CAM++ voiceprint (saved in `%APPDATA%\Broadtray\voiceprint.bin`) to mute background speakers by −36.5 dB while holding natural pauses open for your voice. When disabled or un-enrolled, CAM++ consumes zero CPU and zero working set.
 
 ## Setup
 
 1. Install [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) (free) and restart if prompted.
-2. Run `broadtray.exe`. No CUDA, TensorRT, or NVIDIA Broadcast SDK is required.
-3. Choose **CABLE Output (VB-Audio Virtual Cable)** as the microphone in Discord, OBS, or your meeting app.
+2. Run `broadtray.exe` — no CUDA, TensorRT, or NVIDIA Broadcast SDK required.
+3. Select **CABLE Output (VB-Audio Virtual Cable)** as your microphone in Discord, OBS, or your meeting app.
 
-## Building
+## Building & Benchmarking
 
-Requires Rust 1.85+ on Windows (`x86_64-pc-windows-msvc`).
+Requires Rust 1.91+ on Windows (`x86_64-pc-windows-msvc`):
 
 ```powershell
+# Build single self-contained release binary (~13.4 MB with both models embedded)
 cargo build --release
+
+# Run unit tests (including ONNX golden parity & AVX2-vs-scalar checks)
+cargo test --release
+
+# Benchmark DPDFNet2 + CAM++ latency on your CPU
+cargo bench
 ```
 
-## Third-party models and licenses
+## Architecture
 
-Broadtray itself is MIT-licensed ([LICENSE](LICENSE)). Embedded model weights and architectures are licensed under Apache-2.0 — see [NOTICE](NOTICE) for full attribution.
+- [`src/denoiser.rs`](src/denoiser.rs): Pure-Rust causal 48 kHz **DPDFNet2-48kHz-HR** (`assets/dpdfnet2_weights.bin`, FP16 `.rdata` weights, 6×2 tiled AVX2+FMA+F16C GEMM + scalar fallback, zero allocations per frame).
+- [`src/voiceprint.rs`](src/voiceprint.rs): Pure-Rust **CAM++** (`assets/campp_weights.bin`, per-channel INT8 `.rdata` weights, Kaldi 80-mel FBank + CMN, 15-tap 48→16 kHz FIR decimator, lock-free background verifier thread with pause-boundary utterance windowing).
+- [`src/audio.rs`](src/audio.rs): Single-threaded WASAPI capture/render pipeline with adaptive clock-drift resampling, event-driven idle sleep, and automatic recovery from device/cable disconnects.
+- [`src/main.rs`](src/main.rs): Minimal Win32 tray icon and popup menu.
+
+## Licenses & Attribution
+
+Broadtray is licensed under the MIT License ([LICENSE](LICENSE)). Embedded model weights and architectures are Apache-2.0 — see [NOTICE](NOTICE) for full attribution.

@@ -1,9 +1,18 @@
 [package]
 name = "broadtray"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-description = "Real-time neural noise removal for your microphone, in a tray icon and nothing else."
+rust-version = "1.91"
+description = "Zero-GPU real-time neural noise removal and optional voice filtering for your microphone, in a Windows tray icon and nothing else."
+readme = "README.md"
+repository = "https://github.com/noah-schneider/broadtray"
 license = "MIT"
+keywords = ["audio", "denoiser", "noise-suppression", "windows", "tray"]
+categories = ["multimedia::audio"]
+
+[[bench]]
+name = "inference"
+harness = false
 
 [dependencies]
 realfft = "3.5"

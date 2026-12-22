@@ -26,14 +26,16 @@ use windows::{
     core::{BOOL, GUID, HSTRING, Interface, Owned, PCWSTR, Ref, implement, w},
 };
 
-use crate::{
-    Result, Status,
+use broadtray::{
+    Result,
     denoiser::{Denoiser, FRAME, SAMPLE_RATE},
     voiceprint::{
         Campp, Decimator3x, ENROLL_VOICED_SAMPLES, ENROLL_VOICED_SECS, FRAME_16K, SR_16K,
         VoiceGate, VoiceProfile, is_voiced,
     },
 };
+
+use crate::Status;
 
 /// The virtual cable we play into. Apps record from its other end.
 const CABLE: &str = "VB-Audio Virtual Cable";
