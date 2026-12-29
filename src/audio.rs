@@ -23,7 +23,7 @@ use windows::{
         Media::Audio::*,
         System::{Com::*, Threading::*},
     },
-    core::{BOOL, GUID, HSTRING, Interface, Owned, PCWSTR, Ref, implement, w},
+    core::{BOOL, GUID, HSTRING, Owned, PCWSTR, Ref, implement, w},
 };
 
 use broadtray::{
@@ -231,7 +231,7 @@ fn enroll(
     // SAFETY: `ready` outlives the stream that signals it.
     unsafe {
         let ready = Owned::new(CreateEventW(None, false, false, None)?);
-        let (input, source) = open(&microphone.device, AUDCLNT_STREAMFLAGS_EVENTCALLBACK)?;
+        let (input, source) = open_microphone(&microphone.device)?;
         let mut player = if cable.in_use()? { Some(Player::start(&cable.input)?) } else { None };
         input.SetEventHandle(*ready)?;
         input.Start()?;
@@ -312,7 +312,7 @@ fn stream(
     // SAFETY: `ready` outlives the stream that signals it.
     unsafe {
         let ready = Owned::new(CreateEventW(None, false, false, None)?);
-        let (input, source) = open(&microphone.device, AUDCLNT_STREAMFLAGS_EVENTCALLBACK)?;
+        let (input, source) = open_microphone(&microphone.device)?;
         let mut player = Player::start(&cable.input)?;
         input.SetEventHandle(*ready)?;
         input.Start()?;
@@ -351,11 +351,8 @@ fn stream(
     Ok(())
 }
 
-/// Opens a shared stream of 48 kHz mono floats. Windows converts from the device's own format.
-///
-/// # Safety
-/// `T` must be the capture or render client that fits the device.
-unsafe fn open<T: Interface>(device: &IMMDevice, flags: u32) -> Result<(IAudioClient, T)> {
+/// The physical microphone remains shared. Windows converts it to 48 kHz mono floats.
+fn open_microphone(device: &IMMDevice) -> Result<(IAudioClient, IAudioCaptureClient)> {
     const FLOAT: u16 = 3; // WAVE_FORMAT_IEEE_FLOAT
     const BYTES: u16 = size_of::<f32>() as u16;
     let format = WAVEFORMATEX {
@@ -367,12 +364,13 @@ unsafe fn open<T: Interface>(device: &IMMDevice, flags: u32) -> Result<(IAudioCl
         wBitsPerSample: BYTES * 8,
         cbSize: 0,
     };
-    let flags =
-        flags | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-    let duration = BUFFER as i64 * 10_000_000 / SAMPLE_RATE as i64; // in units of 100 ns
+    let flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK
+        | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+        | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+    // SAFETY: the format is valid through Initialize and the device is a capture endpoint.
     unsafe {
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-        client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, duration, 0, &format, None)?;
+        client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, BUFFER_DURATION, 0, &format, None)?;
         let service = client.GetService()?;
         Ok((client, service))
     }
@@ -381,7 +379,7 @@ unsafe fn open<T: Interface>(device: &IMMDevice, flags: u32) -> Result<(IAudioCl
 /// Appends everything recorded so far to `samples`.
 ///
 /// # Safety
-/// `source` must come from [`open`].
+/// `source` must come from [`open_microphone`].
 unsafe fn record(source: &IAudioCaptureClient, samples: &mut Vec<f32>) -> Result<()> {
     unsafe {
         while source.GetNextPacketSize()? > 0 {
@@ -398,20 +396,59 @@ unsafe fn record(source: &IAudioCaptureClient, samples: &mut Vec<f32>) -> Result
     Ok(())
 }
 
-/// Plays into the cable without gaps.
+const BUFFER_DURATION: i64 = BUFFER as i64 * 10_000_000 / SAMPLE_RATE as i64; // 100 ns units
+
+// VB-CABLE accepts packed 24-bit PCM in exclusive mode. Supply identical left and right
+// samples so that clients can take either channel or downmix without losing level.
+type CableFrame = [[u8; 3]; 2];
+
+fn cable_format() -> WAVEFORMATEXTENSIBLE {
+    const ALIGN: u16 = size_of::<CableFrame>() as u16;
+    WAVEFORMATEXTENSIBLE {
+        Format: WAVEFORMATEX {
+            wFormatTag: 0xfffe, // WAVE_FORMAT_EXTENSIBLE
+            nChannels: 2,
+            nSamplesPerSec: SAMPLE_RATE,
+            nAvgBytesPerSec: SAMPLE_RATE * u32::from(ALIGN),
+            nBlockAlign: ALIGN,
+            wBitsPerSample: 24,
+            cbSize: (size_of::<WAVEFORMATEXTENSIBLE>() - size_of::<WAVEFORMATEX>()) as u16,
+        },
+        Samples: WAVEFORMATEXTENSIBLE_0 { wValidBitsPerSample: 24 },
+        dwChannelMask: 3, // front left and right
+        SubFormat: GUID::from_u128(0x00000001_0000_0010_8000_00aa00389b71), // PCM
+    }
+}
+
+/// Keep the filtered mic out of the Windows playback mix used by screen recorders.
+/// Only the cable's playback end is exclusive. Its recording end stays shareable.
 struct Player {
     client: IAudioClient,
     sink: IAudioRenderClient,
     pace: Pace,
+    capacity: usize,
 }
 
 impl Player {
     fn start(device: &Endpoint) -> Result<Self> {
-        // SAFETY: a render client fits a cable's input.
+        // SAFETY: the complete extended format lives through Initialize. Without EVENTCALLBACK
+        // we can keep pacing writes from the mic clock and use variable-sized buffers.
         unsafe {
-            let (client, sink) = open(&device.device, 0)?;
+            let client: IAudioClient = device.device.Activate(CLSCTX_ALL, None)?;
+            let format = cable_format();
+            // Never fall back to shared rendering on contention or a settings change.
+            client
+                .Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE, 0, BUFFER_DURATION, 0, &format.Format, None)
+                .map_err(|e| format!("Cannot open {} exclusively ({:?}). Check exclusive mode and other cable users.", device.name, e.code()))?;
+            let capacity = client.GetBufferSize()? as usize;
+            if capacity < 2 * QUEUE {
+                return Err("VB-CABLE buffer is too small for continuous audio".into());
+            }
+            let sink: IAudioRenderClient = client.GetService()?;
+            sink.GetBuffer(QUEUE as u32)?;
+            sink.ReleaseBuffer(QUEUE as u32, AUDCLNT_BUFFERFLAGS_SILENT.0 as u32)?;
             client.Start()?;
-            Ok(Self { client, sink, pace: Pace::new(0) })
+            Ok(Self { client, sink, pace: Pace::new(QUEUE), capacity })
         }
     }
 
@@ -421,13 +458,13 @@ impl Player {
             let mut queued = self.client.GetCurrentPadding()? as usize;
             if queued == 0 {
                 // Either we just started, or the system hiccuped: leave slightly more room.
-                queued = (self.pace.target + FRAME).clamp(QUEUE, BUFFER / 2);
+                queued = (self.pace.target + FRAME).min(self.capacity.min(BUFFER) / 2);
                 self.pace = Pace::new(queued);
                 self.sink.GetBuffer(queued as u32)?;
                 self.sink.ReleaseBuffer(queued as u32, AUDCLNT_BUFFERFLAGS_SILENT.0 as u32)?;
             }
             let count = self.pace.resize(queued);
-            if queued + count <= BUFFER {
+            if queued + count <= self.capacity {
                 let buffer = self.sink.GetBuffer(count as u32)?;
                 stretch(frame, slice::from_raw_parts_mut(buffer.cast(), count));
                 self.sink.ReleaseBuffer(count as u32, 0)?;
@@ -459,14 +496,17 @@ impl Pace {
     }
 }
 
-/// Resamples `from` to fill `to`, interpolating linearly.
-fn stretch(from: &[f32], to: &mut [f32]) {
+/// Resample and pack directly into the driver's buffer in one pass.
+fn stretch(from: &[f32], to: &mut [CableFrame]) {
     let step = from.len() as f32 / to.len() as f32;
     for (i, sample) in to.iter_mut().enumerate() {
         let position = i as f32 * step;
         let left = position as usize;
         let right = (left + 1).min(from.len() - 1);
-        *sample = from[left] + (from[right] - from[left]) * position.fract();
+        let value = from[left] + (from[right] - from[left]) * position.fract();
+        let pcm = ((value * 8_388_608.0).round() as i32).clamp(-8_388_608, 8_388_607);
+        let [lo, mid, hi, _] = pcm.to_le_bytes();
+        *sample = [[lo, mid, hi]; 2];
     }
 }
 
@@ -731,14 +771,27 @@ mod tests {
 
     #[test]
     fn stretching_keeps_the_waveform() {
-        let ramp: Vec<f32> = (0..FRAME).map(|i| i as f32).collect();
+        let ramp: Vec<f32> = (0..FRAME).map(|i| i as f32 / FRAME as f32).collect();
         for count in FRAME - 4..=FRAME + 4 {
-            let mut stretched = vec![0.0; count];
+            let mut stretched = vec![[[0; 3]; 2]; count];
             stretch(&ramp, &mut stretched);
             for (i, sample) in stretched.iter().enumerate() {
-                let expected = i as f32 * FRAME as f32 / count as f32;
-                assert!((sample - expected).abs() < 1.0);
+                assert_eq!(sample[0], sample[1]);
+                let [lo, mid, hi] = sample[0];
+                let value = i32::from_le_bytes([lo, mid, hi, 0]) as f32 / 8_388_608.0;
+                let expected = (i as f32 / count as f32).min(ramp[FRAME - 1]);
+                assert!((value - expected).abs() < 0.000_001);
             }
         }
+    }
+
+    #[test]
+    fn cable_pcm_clips_without_wrapping_and_preserves_silence() {
+        let mut frames = [[[0; 3]; 2]; 7];
+        stretch(&[-1.2, -1.0, -0.5, 0.0, 0.5, 1.0, 1.2], &mut frames);
+        let min = [0, 0, 0x80];
+        let max = [255, 255, 0x7f];
+        let expected = [min, min, [0, 0, 0xc0], [0; 3], [0, 0, 0x40], max, max];
+        assert_eq!(frames, expected.map(|sample| [sample; 2]));
     }
 }

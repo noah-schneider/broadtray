@@ -31,8 +31,16 @@ See [`benchmarks/README.md`](benchmarks/README.md) for the full 9-scenario tortu
 ## Setup
 
 1. Install [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) (free) and restart if prompted.
-2. Run `broadtray.exe` — no CUDA, TensorRT, or NVIDIA Broadcast SDK required.
+2. Leave exclusive mode enabled on the **CABLE Input** playback device and run `broadtray.exe`.
 3. Select **CABLE Output (VB-Audio Virtual Cable)** as your microphone in Discord, OBS, or your meeting app.
+
+### Sharing your whole screen
+
+Broadtray sends the filtered mic directly to the cable using WASAPI exclusive mode at 48 kHz, 24-bit stereo. This keeps it out of the Windows playback mix that screen sharing can capture. Use your normal headphones or speakers for desktop and call audio. The physical microphone and **CABLE Output** stay shared, so several apps can use them at once.
+
+Some VB-CABLE versions also expose **CABLE In 16ch** on the same driver. Windows can still capture the mic through that second playback device. If you only use the standard cable, disable **CABLE In 16ch** under **Sound → Playback**. Leave **CABLE Input** and **CABLE Output** enabled. Check this setting again if you reinstall the driver.
+
+While an app is listening, Broadtray needs the cable's playback side to itself. If the tray icon shows an exclusive access error, close other apps playing into the cable and check **Sound → Playback → CABLE Input → Properties → Advanced → Allow applications to take exclusive control of this device**. Broadtray retries automatically. It never switches to shared playback, which could put your voice in the stream again.
 
 ## Building & Benchmarking
 
